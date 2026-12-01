@@ -55,6 +55,13 @@ export const page = /* html */ `<!doctype html>
   .meter i { display: block; height: 100%; background: var(--yes); width: 0; transition: width .5s ease; }
   .detail { color: var(--muted); font-size: 14px; margin: 0; }
   .err { color: var(--yes); }
+  .found { text-align: left; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; display: none; }
+  .found.show { display: block; }
+  .found h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 0 6px; }
+  .found h3:first-child { margin-top: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 4px 10px; border-radius: 99px; background: color-mix(in srgb, var(--yes) 10%, transparent); border: 1px solid color-mix(in srgb, var(--yes) 30%, transparent); word-break: break-all; }
+  .none { color: var(--muted); font-size: 14px; margin: 0; text-align: center; }
   footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 20px; }
   footer a { color: inherit; }
 </style>
@@ -70,6 +77,7 @@ export const page = /* html */ `<!doctype html>
       <span class="count" id="c">0 / 20,000</span>
       <div class="actions">
         <label class="file">Upload .txt<input id="u" type="file" accept=".txt,.md,.csv,.json,.log,text/*" /></label>
+        <button id="x" type="button">Extract PII</button>
         <button id="b" type="submit">Check</button>
       </div>
     </div>
@@ -78,6 +86,7 @@ export const page = /* html */ `<!doctype html>
     <div class="verdict" id="v"></div>
     <div class="meter"><i id="m"></i></div>
     <p class="detail" id="d"></p>
+    <div class="found" id="o"></div>
   </section>
   <footer>Text is sent to Workers AI for this one check and isn't stored.</footer>
 </main>
@@ -92,6 +101,7 @@ export const page = /* html */ `<!doctype html>
   $("f").addEventListener("submit", async (e) => {
     e.preventDefault();
     const b = $("b"), r = $("r"), v = $("v"), d = $("d"), m = $("m");
+    $("o").className = "found"; $("o").textContent = "";
     b.disabled = true; b.textContent = "Checking…";
     try {
       const res = await fetch("/api/check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: t.value }) });
@@ -107,6 +117,33 @@ export const page = /* html */ `<!doctype html>
       r.classList.add("show"); v.className = "verdict unsure"; v.textContent = "Oops";
       m.style.width = "0"; d.className = "detail err"; d.textContent = err.message;
     } finally { b.disabled = false; b.textContent = "Check"; }
+  });
+  const LABELS = { names: "Names", emails: "Emails", phone_numbers: "Phone numbers", addresses: "Addresses", government_ids: "Government IDs", financial: "Financial", dates_of_birth: "Dates of birth", ip_addresses: "IP addresses" };
+  $("x").addEventListener("click", async () => {
+    if (!t.value.trim()) { t.focus(); return; }
+    const x = $("x"), r = $("r"), v = $("v"), d = $("d"), o = $("o"), m = $("m");
+    x.disabled = true; x.textContent = "Extracting…";
+    try {
+      const res = await fetch("/api/extract", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: t.value }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Request failed");
+      r.classList.add("show"); o.textContent = ""; o.className = "found show";
+      v.className = "verdict " + (data.findings.length ? "yes" : "no");
+      v.textContent = data.findings.length ? data.findings.length + (data.findings.length === 1 ? " item" : " items") : "None";
+      m.style.width = "0"; d.className = "detail";
+      d.textContent = data.findings.length ? "of PII found in your text" : "No PII found in your text";
+      const groups = {};
+      data.findings.forEach((f) => (groups[f.category] = groups[f.category] || []).push(f.value));
+      Object.keys(groups).forEach((k) => {
+        const h = document.createElement("h3"); h.textContent = LABELS[k] || k; o.appendChild(h);
+        const c = document.createElement("div"); c.className = "chips";
+        groups[k].forEach((val) => { const s = document.createElement("span"); s.className = "chip"; s.textContent = val; c.appendChild(s); });
+        o.appendChild(c);
+      });
+    } catch (err) {
+      r.classList.add("show"); v.className = "verdict unsure"; v.textContent = "Oops";
+      m.style.width = "0"; d.className = "detail err"; d.textContent = err.message;
+    } finally { x.disabled = false; x.textContent = "Extract PII"; }
   });
 </script>
 </body>
